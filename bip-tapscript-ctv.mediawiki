@@ -1,0 +1,161 @@
+<pre>
+  BIP: ?
+  Layer: Consensus (soft fork)
+  Title: OP_CHECKTEMPLATEVERIFY in tapscript
+  Authors: Dave Lund <dave@flowrate.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Requires: 119, 341, 342
+</pre>
+
+== Abstract ==
+
+This document specifies <code>OP_CHECKTEMPLATEVERIFY</code> (CTV) in tapscript only.
+From an activation height, <code>OP_NOP4</code> in tapscript requires the spending transaction to match a 32-byte template hash, with the semantics and hash defined in [[bip-0119.mediawiki|BIP 119]].
+Legacy, P2SH and segwit v0 scripts are unchanged, and <code>OP_NOP4</code> remains a NOP in them.
+The change activates at a fixed block height, without signaling.
+
+== Copyright ==
+
+This document is licensed under the 2-clause BSD license.
+
+== Motivation ==
+
+CTV lets a taproot output commit to the exact transaction that spends it.
+Its main use here is trustless offline receive for Ark.
+
+In Ark, a user's balance is a VTXO (virtual UTXO): a chain of off-chain transactions that the user can broadcast to withdraw alone.
+Without covenants, each transaction in that chain must be pre-signed by every user below it, so a receiver has to be online to sign, or accept an extra trust assumption until its next refresh.
+With CTV, each step commits to the next by hash.
+Anyone who knows an Ark's parameters can build a VTXO for a receiver, and the receiver signs nothing.
+The companion document [[bip-tapscript-ctv/ark-offline-receive.md|Ark offline receive with tapscript CTV]] describes the construction under the rules of [[bip-0110.mediawiki|BIP 110]].
+
+Ark puts its scripts in taproot leaves, so CTV is needed only in tapscript.
+Limiting it to tapscript leaves legacy and segwit v0 script untouched and drops bare CTV outputs, the parts of BIP 119 that drew the most objection.
+
+== Specification ==
+
+=== Activation ===
+
+Let H be the activation height of this deployment (see [[#deployment|Deployment]]).
+The rules in this document apply to every transaction in a block at height H or greater, and to no transaction in a block below H.
+
+=== OP_CHECKTEMPLATEVERIFY ===
+
+When the rules apply, <code>OP_NOP4</code> (<code>0xb3</code>) in tapscript ([[bip-0342.mediawiki|BIP 342]], leaf version <code>0xc0</code>) is renamed <code>OP_CHECKTEMPLATEVERIFY</code> and executes as follows:
+
+# If the stack is empty, the script fails.
+# If the top stack element is exactly 32 bytes, compute the default template hash, defined below, of the spending transaction for the index of the input being validated. If it differs from the element, the script fails.
+# Otherwise the opcode does nothing. Elements of other sizes are left for future upgrades.
+
+As in BIP 119, the opcode leaves the element on the stack.
+
+In legacy, P2SH and segwit v0 scripts, <code>OP_NOP4</code> is unchanged: it remains a NOP whether or not the rules apply.
+
+=== Default template hash ===
+
+The default template hash is the one defined in BIP 119: the single SHA256 of the concatenation of the following fields, in this order.
+
+# <code>nVersion</code>, 4 bytes, little-endian.
+# <code>nLockTime</code>, 4 bytes, little-endian.
+# Only if at least one input has a non-empty scriptSig: the SHA256 of the concatenation of every input's scriptSig, each serialized with its length prefix, in input order.
+# The number of inputs, 4 bytes, little-endian.
+# The SHA256 of the concatenation of every input's <code>nSequence</code>, 4 bytes little-endian each, in input order.
+# The number of outputs, 4 bytes, little-endian.
+# The SHA256 of the concatenation of every output, serialized as in a transaction (8-byte amount and length-prefixed scriptPubKey), in output order.
+# The index of the input being validated, 4 bytes, little-endian.
+
+A taproot input always has an empty scriptSig, so the scriptSig hash is present only when another input of the same transaction has a non-empty one.
+
+== Deployment ==
+
+The rules take effect at height H, as specified above.
+No version bits are used: there is no signaling, and no block is rejected for its version.
+H is set per network:
+
+* Mainnet: to be agreed on the mailing list.
+* Testnet4: not yet set.
+* Testnet3: not deployed.
+* Signet: 1 on custom signets. Not deployed on the default signet, whose history was not produced under these rules.
+* Regtest: 1 by default, configurable for testing.
+
+=== Relay policy ===
+
+''This section is not normative.''
+
+Before H, the reference implementation treats any use of <code>OP_NOP4</code> in tapscript as non-standard, as it does for every upgradable NOP.
+It applies the rules of this document to its mempool once the next block's height is H or greater, so every transaction in its mempool can be included in the next block.
+Because the rules only restrict, a transaction that is valid under them stays valid after a reorganization back below H.
+
+From H, a tapscript <code>OP_CHECKTEMPLATEVERIFY</code> with a matching 32-byte argument is standard, and an argument of any other size is non-standard.
+Outside tapscript, <code>OP_NOP4</code> remains non-standard.
+Creating a bare output of the form <code>&lt;32 bytes&gt; OP_CHECKTEMPLATEVERIFY</code> is non-standard, since anyone can spend it.
+
+A transaction committed by CTV cannot gain inputs or change its outputs, so fees cannot be added to it later.
+Under the reference implementation's default relay policy, a zero-fee transaction with a zero-value pay-to-anchor output does not relay.
+A committed transaction should therefore pay at least the minimum relay fee itself and, for fee bumping, carry a pay-to-anchor output of at least 240 satoshis.
+
+== Rationale ==
+
+'''Why tapscript only?'''
+The uses CTV is wanted for, Ark among them, put their scripts in taproot leaves.
+Enforcing CTV only there leaves legacy, P2SH and segwit v0 script exactly as they are, and drops bare CTV outputs, whose only known use, congestion-control trees, works in taproot too.
+It also makes the P2SH hash cycle of BIP 119 moot, since CTV is not enforced in P2SH.
+
+'''Why keep the BIP 119 template hash?'''
+A commitment in tapscript is then the same as under BIP 119, so existing CTV code, hash vectors and review carry over.
+The scriptSig hash, which only matters for legacy inputs, does no harm in tapscript: it is present only when another input has a non-empty scriptSig.
+
+'''Why OP_NOP4?'''
+While the rules of BIP 110 apply, any OP_SUCCESS opcode in tapscript makes the script invalid by consensus.
+Giving one a meaning would make invalid scripts valid, which is not a soft fork.
+Redefining <code>OP_NOP4</code> is a soft fork with or without those rules.
+
+'''Why a flag day?'''
+No block is rejected for lacking a signal, so a miner who has not upgraded is not orphaned for its block version.
+A block is rejected only if it breaks a CTV rule, and node policy already refuses to relay such spends before activation.
+The BLAKE2b upgrade of [[bip-0800.mediawiki|BIP 800]] also activated at a fixed height, and the rules of BIP 110 took effect at that same height.
+
+'''Why only CTV?'''
+Offline receive for Ark needs only CTV.
+CTV is often proposed together with <code>OP_CHECKSIGFROMSTACK</code>; this document adds no other opcode.
+On its own, CTV commits to one fixed next transaction, so it cannot build recursive covenants.
+
+== Backward compatibility ==
+
+This is a soft fork.
+Nodes that do not implement it treat <code>OP_NOP4</code> as a NOP and accept every block that upgraded nodes accept.
+
+* From H, nodes that have not upgraded would also accept a block with a tapscript spend that breaks a CTV commitment, which upgraded nodes reject. Such spends are non-standard to those nodes too, so a miner on older software includes one only if it mines non-standard transactions. Miners should upgrade before H.
+* Before H, a tapscript leaf <code>&lt;hash&gt; OP_CHECKTEMPLATEVERIFY</code> is a NOP that anyone can satisfy. CTV commitments should be funded only after activation.
+* Legacy, P2SH and segwit v0 scripts that use <code>OP_NOP4</code> keep their meaning, before and after H.
+
+== Test vectors ==
+
+The template hash vectors of BIP 119, [[bip-0119/vectors/ctvhash.json|ctvhash.json]], apply unchanged.
+
+The [[bip-tapscript-ctv/ctv_tapscript_tx.json|transaction-level vectors]] check whole transactions on both sides of activation.
+The file is a JSON array whose first element is a header row.
+Each further record gives a note, the spent outputs as <code>[txid, vout, scriptPubKey hex, amount]</code> in input order, the transaction serialized with its witness data, whether it is valid below H, and whether it is valid at H or above.
+Each input is verified under the consensus script rules of BIPs 16, 65, 66, 112, 141, 143, 147, 341, 342 and 802, and under this document's rules at H or above.
+Every result is the same with or without the rules of BIP 110.
+
+The records cover tapscript spends that match their template, a template hash taken from the witness stack, an argument that is not 32 bytes, a commitment to another input's scriptSig, an empty stack, and spends that differ from their template in version, locktime, sequence, input count, another input's scriptSig, or outputs.
+They also cover legacy, P2SH, segwit v0 and bare scripts, where <code>OP_NOP4</code> remains a NOP.
+Most records come from the reference implementation's <code>src/test/data/tx_valid.json</code> and <code>tx_invalid.json</code>.
+
+Implementations MUST reach the stated result for every record.
+
+== Reference implementation ==
+
+The reference implementation is [https://github.com/davelund110/bitcoin/tree/83876e6f5028bbc1a9541f4693b19166e0a8c0e6 branch <code>29.x-knots-ctv</code>], commit <code>83876e6f5028bbc1a9541f4693b19166e0a8c0e6</code>, on Bitcoin Knots <code>29.x-knots</code> at commit <code>b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1</code>.
+It cherry-picks the BIP 119 reference code with its authorship kept, then enforces CTV in tapscript only, removes the bare CTV output type, activates CTV at <code>consensus.CTVHeight</code>, and applies the rules in the mempool once the next block's height reaches H.
+The relevant code is principally in <code>src/script/interpreter.cpp</code>, <code>src/consensus/params.h</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/validation.cpp</code>, with tests in <code>test/functional/feature_checktemplateverify.py</code> and <code>test/functional/feature_ctv_activation.py</code>.
+Its <code>doc/ctv.md</code> lists every difference from the BIP 119 reference client.
+
+== Acknowledgments ==
+
+Jeremy Rubin wrote BIP 119 and its reference implementation, and James O'Beirne and others maintain the CTV activation client this work starts from.
+This document reuses their specification, code and test vectors.
