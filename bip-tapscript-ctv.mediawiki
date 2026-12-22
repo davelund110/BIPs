@@ -148,10 +148,17 @@ Implementations MUST reach the stated result for every record.
 
 == Reference implementation ==
 
-The reference implementation is [https://github.com/davelund110/bitcoin/tree/83876e6f5028bbc1a9541f4693b19166e0a8c0e6 branch <code>29.x-knots-ctv</code>], commit <code>83876e6f5028bbc1a9541f4693b19166e0a8c0e6</code>, on Bitcoin Knots <code>29.x-knots</code> at commit <code>b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1</code>.
-It cherry-picks the BIP 119 reference code with its authorship kept, then enforces CTV in tapscript only, removes the bare CTV output type, activates CTV at <code>consensus.CTVHeight</code>, and applies the rules in the mempool once the next block's height reaches H.
-The relevant code is principally in <code>src/script/interpreter.cpp</code>, <code>src/consensus/params.h</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/validation.cpp</code>, with tests in <code>test/functional/feature_checktemplateverify.py</code> and <code>test/functional/feature_ctv_activation.py</code>.
-Its <code>doc/ctv.md</code> lists every difference from the BIP 119 reference client.
+The reference implementation is [https://github.com/davelund110/bitcoin/tree/83876e6f5028bbc1a9541f4693b19166e0a8c0e6 branch <code>29.x-knots-ctv</code>] at commit <code>83876e6f5028bbc1a9541f4693b19166e0a8c0e6</code>, built on Bitcoin Knots <code>29.x-knots</code>.
+It takes the BIP 119 reference code, with its authorship kept, and changes it to:
+
+* enforce CTV in tapscript only;
+* drop the bare CTV output type;
+* activate CTV at a fixed height, <code>consensus.CTVHeight</code>;
+* apply the rules in the mempool once the next block's height reaches H.
+
+The main code is in <code>src/script/interpreter.cpp</code>, <code>src/consensus/params.h</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/validation.cpp</code>.
+The tests are <code>test/functional/feature_checktemplateverify.py</code> and <code>test/functional/feature_ctv_activation.py</code>.
+<code>doc/ctv.md</code> in the branch lists every difference from the BIP 119 reference client.
 
 == Acknowledgments ==
 
