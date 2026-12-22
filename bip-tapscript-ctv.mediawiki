@@ -77,9 +77,7 @@ H is set per network:
 
 * Mainnet: to be agreed on the mailing list.
 * Testnet4: not yet set.
-* Testnet3: not deployed.
-* Signet: 1 on custom signets. Not deployed on the default signet, whose history was not produced under these rules.
-* Regtest: 1 by default, configurable for testing.
+* Other networks: not scheduled, except regtest and custom signets, which use 1 for testing.
 
 === Relay policy ===
 
