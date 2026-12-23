@@ -126,7 +126,8 @@ Merge-mining commitments do not need an output.
 '''Won't arbitrary data move into other outputs?'''
 While the rules of BIP 110 apply, other new outputs are limited to 34 bytes, so each can hold at most 32 bytes of arbitrary data, stays in the UTXO set, and must carry at least the dust amount to relay under default policy.
 Commitments, the main remaining use of <code>OP_RETURN</code>, can use pay-to-contract or sign-to-contract instead, which adds no output.
-Whether other outputs stay limited after the rules of BIP 110 expire is a separate decision, and this document does not depend on it.
+After the rules of BIP 110 expire, some data could move into other outputs unless they stay limited, for example by extending the 34-byte limit of BIP 110.
+That is a separate decision; this document does not depend on it, but works best alongside it.
 
 '''Why not exempt transactions that spend coins created before activation?'''
 Such an exemption would let anyone holding those coins keep creating <code>OP_RETURN</code> outputs for years.
