@@ -104,7 +104,6 @@ Once the next block's height is H or greater, nodes should apply the output rule
 '''Why remove <code>OP_RETURN</code> instead of keeping a permanent 83-byte limit?'''
 Removal is the simplest permanent rule.
 As BIP 110 notes, apart from commitments in the generation transaction, <code>OP_RETURN</code> is not the best solution to any known use, since pay-to-contract and taproot can commit to external data.
-If a use is found that needs it, a small permanent limit, such as 40 bytes, is the fallback.
 
 '''Why test only the first byte?'''
 It is the test that nodes already use to leave an output out of the UTXO set.
