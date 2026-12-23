@@ -1,0 +1,186 @@
+<pre>
+  BIP: ?
+  Layer: Consensus (soft fork)
+  Title: Remove OP_RETURN outputs
+  Authors: Dave Lund <dave@flowrate.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Requires: 9, 141, 800
+</pre>
+
+== Abstract ==
+
+This document specifies a soft fork that makes new <code>OP_RETURN</code> outputs invalid.
+After activation, a transaction with an output whose scriptPubKey begins with <code>OP_RETURN</code> (<code>0x6a</code>) is invalid, except for a single witness commitment ([[bip-0141.mediawiki|BIP 141]]) in the generation transaction.
+The change is deployed with version bits and activates by a set height at the latest, with mandatory signaling before it, as in [[bip-0110.mediawiki|BIP 110]], and does not expire.
+
+== Copyright ==
+
+This document is licensed under the 2-clause BSD license.
+
+== Motivation ==
+
+<code>OP_RETURN</code> outputs are provably unspendable.
+They hold no spendable value, and no payment needs one.
+
+[[bip-0110.mediawiki|BIP 110]] limits them to 83 bytes, but its rules expire when median-time-past reaches 2027-09-01.
+From then on, consensus would limit <code>OP_RETURN</code> outputs only by block weight, and relay policy, which each node sets for itself, would decide the rest.
+
+As long as consensus provides a channel for arbitrary data, projects with no monetary use build on it, raise capital on it, and market Bitcoin as having uses other than money, which misrepresents what it is.
+Keeping <code>OP_RETURN</code> signals that the protocol endorses such uses.
+BIP 110 kept <code>OP_RETURN</code> so as not to break legacy protocols.
+A permanent rule, deployed with notice, can remove the channel, leaving no sanctioned place for arbitrary data.
+
+The version 2 block header of [[bip-0800.mediawiki|BIP 800]] added a merge-mining field and an extranonce, removing the remaining reasons to use <code>OP_RETURN</code> outputs in the generation transaction.
+
+== Specification ==
+
+=== Activation ===
+
+Let H be the first height at which this deployment is ACTIVE (see [[#deployment|Deployment]]).
+The rules below apply to every transaction in a block at height H or greater, and to no transaction in a block below H.
+Once active, they do not expire.
+
+=== Output rules ===
+
+# A transaction is invalid if any of its outputs has a scriptPubKey that begins with the byte <code>0x6a</code> (<code>OP_RETURN</code>), except as allowed by rule 2.
+# The generation transaction may contain at most one output with a value of zero and a scriptPubKey of exactly 38 bytes: <code>0x6a24aa21a9ed</code> followed by 32 bytes. Under BIP 141, this output is the witness commitment.
+
+Outputs created below H are not affected.
+<code>OP_RETURN</code> outputs are unspendable and are not stored in the UTXO set, so no coins are frozen.
+
+== Deployment ==
+
+This soft fork uses [[bip-0009.mediawiki|BIP 9]] version bits, modified as in BIP 110, with the following parameters on mainnet:
+
+* '''name''': <code>remove_op_return</code>
+* '''bit''': to be agreed
+* '''starttime''': to be agreed
+* '''timeout''': NO_TIMEOUT
+* '''min_activation_height''': to be agreed
+* '''max_activation_height''': to be agreed
+* '''threshold''': to be agreed
+
+max_activation_height must be a multiple of 2016, min_activation_height must not exceed it, and starttime must be early enough that the deployment is STARTED by height max_activation_height − 4032.
+Otherwise mandatory signaling is not enforced and the rules activate later than max_activation_height.
+
+The parameters are to be agreed on the mailing list, together with other changes due before the rules of BIP 110 expire.
+They should be chosen so that max_activation_height is reached before 2027-09-01, when the 83-byte limit of BIP 110 ends.
+Testnet4 is not yet set.
+The rules are not deployed on signet, where [[bip-0325.mediawiki|BIP 325]] puts the block solution in the witness commitment output, after the commitment.
+
+In blocks with version 2 headers ([[bip-0800.mediawiki|BIP 800]]), version bits signaling uses top bits <code>101</code> instead of <code>001</code>.
+
+=== Deviations from BIP 9 ===
+
+'''No timeout.'''
+The deployment cannot fail.
+If it has not locked in earlier, it locks in at max_activation_height − 2016 and activates at max_activation_height.
+This is BIP 8 with lockinontimeout set to true, where BIP 8's timeoutheight is max_activation_height − 2016.
+
+'''Mandatory signaling.'''
+In the retarget period from max_activation_height − 4032 to max_activation_height − 2017, a block that does not signal the deployment's bit is invalid, unless the deployment has already locked in.
+BIP 8 allows up to 2016 − threshold blocks in that period not to signal; here every block must signal, as in BIP 110.
+
+'''Early lock-in.'''
+If at least threshold blocks of a retarget period signal, the deployment locks in at the next period and activates one period later, but not before min_activation_height.
+
+=== GetBlockTemplate ===
+
+This deployment uses the GBT deployment name "remove_op_return" as defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]].
+During mandatory signaling, the deployment's bit is included in "vbrequired".
+
+=== Relay policy ===
+
+''This section is not normative.''
+
+Implementations may stop relaying and mining transactions with <code>OP_RETURN</code> outputs before activation, and wallets may stop creating them.
+Once the next block's height is H or greater, nodes should apply the output rules to their mempool.
+
+== Rationale ==
+
+'''Why remove <code>OP_RETURN</code> instead of keeping a permanent 83-byte limit?'''
+Removal is the simplest permanent rule.
+As BIP 110 notes, apart from commitments in the generation transaction, <code>OP_RETURN</code> is not the best solution to any known use, since pay-to-contract and taproot can commit to external data.
+If a use is found that needs it, a small permanent limit, such as 40 bytes, is the fallback.
+
+'''Why test only the first byte?'''
+It is the test that nodes already use to leave an output out of the UTXO set.
+It covers every <code>OP_RETURN</code> output, whatever follows the opcode, and leaves no ambiguity.
+
+'''Why exempt the witness commitment, and only in this exact form?'''
+BIP 141 requires the witness commitment in every block with witness data.
+BIP 141 allows extra bytes after the commitment; requiring exactly 38 bytes and a value of zero means the output carries nothing but the commitment, whose 32 bytes BIP 141 already checks against the block.
+BIP 141 also allows several matching outputs and uses the last; allowing only one removes that choice.
+
+'''Why not exempt other outputs in the generation transaction?'''
+An exemption there would leave a channel for arbitrary data, controlled by miners, and outside projects such as merge-mined chains have used it before.
+What pools put there today fits elsewhere: identifiers in the generation transaction's input, and extra nonce space in the extranonce field of the BIP 800 header.
+
+'''Why no merge-mining exemption?'''
+The version 2 block header of BIP 800 has a dedicated 256-bit merge-mining field, placed so that a merge-mined chain can prove its commitment without a branch from the generation transaction.
+Merge-mining commitments do not need an output.
+
+'''Won't arbitrary data move into other outputs?'''
+While the rules of BIP 110 apply, other new outputs are limited to 34 bytes, so each can hold at most 32 bytes of arbitrary data, stays in the UTXO set, and must carry at least the dust amount to relay under default policy.
+Commitments, the main remaining use of <code>OP_RETURN</code>, can use pay-to-contract or sign-to-contract instead, which adds no output.
+Whether other outputs stay limited after the rules of BIP 110 expire is a separate decision, and this document does not depend on it.
+
+'''Why not exempt transactions that spend coins created before activation?'''
+Such an exemption would let anyone holding those coins keep creating <code>OP_RETURN</code> outputs for years.
+The signers of a transaction with an <code>OP_RETURN</code> output can replace it with one that uses a normal output during the signaling period.
+BIP 110 already applies its output limits to every transaction, whatever the age of the coins it spends.
+
+'''Why mandatory signaling?'''
+Signaling lets miners show that they have upgraded, and the rules can activate as soon as enough of them have.
+max_activation_height makes activation certain by that height, so the rules can be in force before the 83-byte limit of BIP 110 ends.
+BIP 110 specified the same mechanism, so it is already implemented in the node software.
+
+'''Why not make it temporary?'''
+A temporary rule would leave the same question open again at expiry.
+A permanent rule is one that wallets and protocols can rely on.
+
+== Backward compatibility ==
+
+This is a soft fork.
+Nodes that do not implement it accept every block that upgraded nodes accept.
+
+* If the deployment has not locked in before the mandatory signaling period, upgraded nodes reject blocks in that period that do not signal. Miners should upgrade before then.
+* From H, a miner on older software that includes a transaction with an <code>OP_RETURN</code> output produces a block that upgraded nodes reject. Upgraded nodes do not relay such transactions, but older nodes do. Miners should upgrade before H.
+* A transaction with an <code>OP_RETURN</code> output cannot be confirmed from H, even if it was signed earlier.
+
+Uses of <code>OP_RETURN</code> and how they adapt:
+
+* '''Witness commitment''': exempt. A generation transaction with one 38-byte commitment of value zero needs no change.
+* '''Other outputs in the generation transaction''': pools that add <code>OP_RETURN</code> outputs, such as pool identifiers, filler outputs or extra nonce space, must stop before H. Identifiers fit in the generation transaction's input, extra nonce space in the 128-bit extranonce of the BIP 800 header, and merge-mining commitments in its merge-mining field.
+* '''Lightning <code>option_simple_close</code>''': a closer whose own balance is uneconomical to claim may use a zero-value <code>OP_RETURN</code> output, so that the balance goes to fees. From H, it must use a normal output instead.
+* '''Commitments to external data''': commit with pay-to-contract or sign-to-contract instead.
+
+== Test vectors ==
+
+The [[bip-remove-op-return/test-vectors.json|test vectors]] describe blocks built on the tip, each checked below H and at H.
+The file is a JSON object; its <code>description</code> gives the format.
+In each block, the generation transaction's first output pays the subsidy, less the other outputs' values, to <code>OP_TRUE</code>, and the outputs listed in <code>coinbase_outputs</code> follow it.
+An output is a value in satoshis with a scriptPubKey in hex, or the block's own witness commitment, optionally followed by extra bytes.
+A block may also contain one transaction, spending a mature coin, with the outputs listed in <code>tx_outputs</code>.
+Each vector states whether its block is valid below H and at H.
+
+The vectors cover the exact witness commitment, a block with no witness commitment, a commitment with a value or extra bytes, two commitments, filler outputs, pool identifiers and extra nonce space in <code>OP_RETURN</code> outputs, a bare <code>OP_RETURN</code>, <code>OP_RETURN</code> outputs in other transactions with and without a value, an output in the exact form of a witness commitment outside the generation transaction, scripts with <code>OP_RETURN</code> after their first byte, and an empty scriptPubKey.
+Every result is the same with or without the rules of BIP 110.
+
+Implementations MUST reach the stated result for every vector.
+
+== Reference implementation ==
+
+The reference implementation is [https://github.com/davelund110/bitcoin/tree/68b39b7073de7473aa7017c3286c1f71be43dec2 branch <code>29.x-knots-remove-op-return</code>] at commit <code>68b39b7073de7473aa7017c3286c1f71be43dec2</code>, built on Bitcoin Knots <code>29.x-knots</code>.
+It:
+
+* adds the deployment <code>remove_op_return</code>, using bit 6, with no mainnet parameters set yet, and never deploys it on signet;
+* checks the output rules for every transaction of a block from H, in <code>Consensus::CheckNoOpReturnOutputs</code>;
+* refuses transactions with <code>OP_RETURN</code> outputs from the mempool once the next block's height is H or greater, and drops those already in it, with their descendants, when that happens.
+
+The main code is in <code>src/consensus/tx_verify.cpp</code>, <code>src/validation.cpp</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/deploymentinfo.cpp</code>.
+The test is <code>test/functional/feature_remove_op_return.py</code>, which checks every test vector, with version 1 and version 2 headers.
+<code>doc/remove-op-return.md</code> in the branch describes the changes.
