@@ -140,7 +140,6 @@ BIP 110 specified the same mechanism, so it is already implemented in the node s
 
 '''Why not make it temporary?'''
 A temporary rule would leave the same question open again at expiry.
-A permanent rule is one that wallets and protocols can rely on.
 
 == Backward compatibility ==
 
