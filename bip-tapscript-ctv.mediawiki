@@ -7,7 +7,7 @@
   Type: Specification
   Assigned: ?
   License: BSD-2-Clause
-  Requires: 119, 341, 342
+  Requires: 9, 119, 341, 342, 800
 </pre>
 
 == Abstract ==
@@ -15,7 +15,7 @@
 This document specifies <code>OP_CHECKTEMPLATEVERIFY</code> (CTV) in tapscript only.
 From an activation height, <code>OP_NOP4</code> in tapscript requires the spending transaction to match a 32-byte template hash, with the semantics and hash defined in [[bip-0119.mediawiki|BIP 119]].
 Legacy, P2SH and segwit v0 scripts are unchanged, and <code>OP_NOP4</code> remains a NOP in them.
-The change activates at a fixed block height, without signaling.
+It is deployed with version bits and activates by a set height at the latest, with mandatory signaling before it, as in BIP 110.
 
 == Copyright ==
 
@@ -71,13 +71,46 @@ A taproot input always has an empty scriptSig, so the scriptSig hash is present 
 
 == Deployment ==
 
-The rules take effect at height H, as specified above.
-No version bits are used: there is no signaling, and no block is rejected for its version.
-H is set per network:
+This deployment uses [[bip-0009.mediawiki|BIP 9]] version bits, modified as in [[bip-0110.mediawiki|BIP 110]], with the following parameters on mainnet:
 
-* Mainnet: to be agreed on the mailing list.
-* Testnet4: not yet set.
-* Other networks: not scheduled, except regtest and custom signets, which use 1 for testing.
+* '''name''': ctv
+* '''bit''': 5
+* '''starttime''': to be agreed
+* '''timeout''': NO_TIMEOUT
+* '''min_activation_height''': to be agreed
+* '''max_activation_height''': to be agreed
+* '''threshold''': to be agreed
+
+max_activation_height must be a multiple of 2016, min_activation_height must not exceed it, and starttime must be early enough that the deployment is STARTED by height max_activation_height − 4032.
+Otherwise mandatory signaling is not enforced and the rules activate later than max_activation_height.
+
+The parameters should be set together with the other changes due before the rules of BIP 110 expire, so the network upgrades once.
+Testnet4 is not yet set.
+Other networks are not scheduled, except regtest and custom signets, where the rules always apply.
+
+H is the first height at which the deployment is ACTIVE.
+Once ACTIVE, the deployment stays ACTIVE.
+
+In blocks with version 2 headers ([[bip-0800.mediawiki|BIP 800]]), version bits signaling uses top bits <code>101</code> instead of <code>001</code>.
+
+=== Deviations from BIP 9 ===
+
+'''No timeout.'''
+The deployment cannot fail.
+If it has not locked in earlier, it locks in at max_activation_height − 2016 and activates at max_activation_height.
+This is BIP 8 with lockinontimeout set to true, where BIP 8's timeoutheight is max_activation_height − 2016.
+
+'''Mandatory signaling.'''
+In the retarget period from max_activation_height − 4032 to max_activation_height − 2017, a block that does not signal bit 5 is invalid, unless the deployment has already locked in.
+BIP 8 allows up to 2016 − threshold blocks in that period not to signal; here every block must signal, as in BIP 110.
+
+'''Early lock-in.'''
+If at least threshold blocks of a retarget period signal, the deployment locks in at the next period and activates one period later, but not before min_activation_height.
+
+=== GetBlockTemplate ===
+
+This deployment uses the GBT deployment name "ctv" as defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]].
+During mandatory signaling, the deployment's bit is included in "vbrequired".
 
 === Relay policy ===
 
@@ -111,10 +144,10 @@ While the rules of BIP 110 apply, any OP_SUCCESS opcode in tapscript makes the s
 Giving one a meaning would make invalid scripts valid, which is not a soft fork.
 Redefining <code>OP_NOP4</code> is a soft fork with or without those rules.
 
-'''Why a flag day?'''
-No block is rejected for lacking a signal, so a miner who has not upgraded is not orphaned for its block version.
-A block is rejected only if it breaks a CTV rule, and node policy already refuses to relay such spends before activation.
-The BLAKE2b upgrade of [[bip-0800.mediawiki|BIP 800]] also activated at a fixed height, and the rules of BIP 110 took effect at that same height.
+'''Why mandatory signaling?'''
+Signaling shows when miners are ready and lets the deployment lock in early, while max_activation_height means withheld signals cannot block it.
+BIP 110 specified the same mechanism, so it is already implemented in the node software.
+The cost is that, during the mandatory period, blocks that do not signal are rejected; upgraded nodes set the bit in their block templates without configuration.
 
 '''Why only CTV?'''
 Offline receive for Ark needs only CTV.
@@ -126,7 +159,8 @@ On its own, CTV commits to one fixed next transaction, so it cannot build recurs
 This is a soft fork.
 Nodes that do not implement it treat <code>OP_NOP4</code> as a NOP and accept every block that upgraded nodes accept.
 
-* From H, nodes that have not upgraded would also accept a block with a tapscript spend that breaks a CTV commitment, which upgraded nodes reject. Such spends are non-standard to those nodes too, so a miner on older software includes one only if it mines non-standard transactions. Miners should upgrade before H.
+* During the mandatory signaling period, upgraded nodes reject blocks that do not signal bit 5. Miners should upgrade before that period.
+* From H, nodes that have not upgraded would also accept a block with a tapscript spend that breaks a CTV commitment, which upgraded nodes reject. Such spends are non-standard to those nodes too, so a miner on older software includes one only if it mines non-standard transactions.
 * Before H, a tapscript leaf <code>&lt;hash&gt; OP_CHECKTEMPLATEVERIFY</code> is a NOP that anyone can satisfy. CTV commitments should be funded only after activation.
 * Legacy, P2SH and segwit v0 scripts that use <code>OP_NOP4</code> keep their meaning, before and after H.
 
@@ -148,16 +182,16 @@ Implementations MUST reach the stated result for every record.
 
 == Reference implementation ==
 
-The reference implementation is [https://github.com/davelund110/bitcoin/tree/83876e6f5028bbc1a9541f4693b19166e0a8c0e6 branch <code>29.x-knots-ctv</code>] at commit <code>83876e6f5028bbc1a9541f4693b19166e0a8c0e6</code>, built on Bitcoin Knots <code>29.x-knots</code>.
+The reference implementation is [https://github.com/davelund110/bitcoin/tree/099f70b02c0066062f537ae689290dd200e96277 branch <code>29.x-knots-ctv-bip8</code>] at commit <code>099f70b02c0066062f537ae689290dd200e96277</code>, built on Bitcoin Knots <code>29.x-knots</code>.
 It takes the BIP 119 reference code, with its authorship kept, and changes it to:
 
 * enforce CTV in tapscript only;
 * drop the bare CTV output type;
-* activate CTV at a fixed height, <code>consensus.CTVHeight</code>;
+* deploy CTV with version bits, <code>DEPLOYMENT_CTV</code>, using the mandatory signaling Knots already has for BIP 110, with no mainnet parameters set yet;
 * apply the rules in the mempool once the next block's height reaches H.
 
-The main code is in <code>src/script/interpreter.cpp</code>, <code>src/consensus/params.h</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/validation.cpp</code>.
-The tests are <code>test/functional/feature_checktemplateverify.py</code> and <code>test/functional/feature_ctv_activation.py</code>.
+The main code is in <code>src/script/interpreter.cpp</code>, <code>src/consensus/params.h</code>, <code>src/deploymentinfo.cpp</code>, <code>src/kernel/chainparams.cpp</code> and <code>src/validation.cpp</code>.
+The tests are <code>test/functional/feature_checktemplateverify.py</code>, <code>test/functional/feature_ctv_activation.py</code> (lock-in by signaling) and <code>test/functional/feature_ctv_activation_deadline.py</code> (mandatory signaling, with version 1 and version 2 headers).
 <code>doc/ctv.md</code> in the branch lists every difference from the BIP 119 reference client.
 
 == Acknowledgments ==
