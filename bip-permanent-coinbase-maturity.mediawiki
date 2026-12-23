@@ -1,0 +1,161 @@
+<pre>
+  BIP: ?
+  Layer: Consensus (soft fork)
+  Title: Permanent 6-month rolling coinbase maturity
+  Authors: Dave Lund <dave@flowrate.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Requires: 9, 800
+</pre>
+
+== Abstract ==
+
+Since height 979,919, Bitcoin has a 6-month rolling coinbase maturity: a block reward cannot be spent until 25,920 blocks, about 180 days, after the block that created it.
+That rule covers rewards mined until the rules of [[bip-0110.mediawiki|BIP 110]] expire, on 2027-09-01.
+This document specifies a soft fork that keeps the 25,920-block maturity for every reward mined from its activation on, without expiry.
+It is deployed with version bits and activates by a set height at the latest, with mandatory signaling before it, as in BIP 110.
+
+== Copyright ==
+
+This document is licensed under the 2-clause BSD license.
+
+== Motivation ==
+
+With the 6-month rolling coinbase maturity, a miner cannot spend a block reward until about six months after mining it.
+A miner who wants to be paid has to care about the value of the network for that long, so the rule rewards long-term thinking over taking rewards and leaving.
+That makes a higher share of honest hashrate more likely, and the share of honest hashrate matters more for the security of the network than total hashrate.
+When the mandatory signaling of BIP 110 took effect at block 961,632 on 2026-08-08, nearly all SHA256d hashrate, most of it directed by Stratum mining pools, mined blocks that broke the consensus rules enforced by users, as [[bip-0800.mediawiki|BIP 800]] documents.
+A high total hashrate did not protect the network when almost none of it followed the consensus rules, and the proof-of-work had to change.
+
+The current rule stops covering new rewards when the rules of BIP 110 expire.
+From then on, rewards would need only 100 blocks again, and that incentive would end.
+The reason for the long maturity does not depend on the other rules of BIP 110, so its end should not depend on them either.
+
+A permanent rule also gives miners and pools one fixed rule to plan around, instead of a date at which it changes.
+
+== Specification ==
+
+=== Current rule ===
+
+On mainnet, a coinbase output created in a block at height 979,919 or greater, whose parent block has a median-time-past below 1819756800 (2027-09-01 00:00:00 UTC, the expiry time of BIP 110), cannot be spent in a block whose height is less than the output's height plus 25,920.
+Each output matures on its own.
+Other coinbase outputs from height 979,919 on need the ordinary 100 blocks.
+Coinbase outputs below height 979,919 are not affected by this document.
+
+=== Activation ===
+
+Let H be the first height at which this deployment is ACTIVE (see [[#deployment|Deployment]]).
+The rule below applies to every block at height H or greater.
+Once active, it does not expire.
+
+=== Rule ===
+
+A coinbase output created in a block at height H or greater, and at height 979,919 or greater, cannot be spent in a block whose height is less than the output's height plus 25,920, whatever the median-time-past of its block's parent.
+
+Coinbase outputs created below H keep the maturity they had.
+If H is reached before 2027-09-01, every coinbase output from height 979,919 on needs 25,920 blocks.
+If H is reached after it, outputs created between the expiry of BIP 110 and H need 100 blocks, and outputs from H on need 25,920.
+
+== Deployment ==
+
+This soft fork uses [[bip-0009.mediawiki|BIP 9]] version bits, modified as in BIP 110, with the following parameters on mainnet:
+
+* '''name''': <code>permanent_coinbase_maturity</code>
+* '''bit''': to be agreed
+* '''starttime''': to be agreed
+* '''timeout''': NO_TIMEOUT
+* '''min_activation_height''': to be agreed
+* '''max_activation_height''': to be agreed
+* '''threshold''': to be agreed
+
+max_activation_height must be a multiple of 2016, min_activation_height must not exceed it, and starttime must be early enough that the deployment is STARTED by height max_activation_height − 4032.
+Otherwise mandatory signaling is not enforced and the rule activates later than max_activation_height.
+
+The parameters are to be agreed on the mailing list, together with other changes due before the rules of BIP 110 expire.
+They should be chosen so that max_activation_height is reached before 2027-09-01, so that coverage does not stop.
+Testnet4 is not yet set.
+Signet has no long coinbase maturity, and the deployment is not deployed there.
+
+In blocks with version 2 headers ([[bip-0800.mediawiki|BIP 800]]), version bits signaling uses top bits <code>101</code> instead of <code>001</code>.
+
+=== Deviations from BIP 9 ===
+
+'''No timeout.'''
+The deployment cannot fail.
+If it has not locked in earlier, it locks in at max_activation_height − 2016 and activates at max_activation_height.
+This is BIP 8 with lockinontimeout set to true, where BIP 8's timeoutheight is max_activation_height − 2016.
+
+'''Mandatory signaling.'''
+In the retarget period from max_activation_height − 4032 to max_activation_height − 2017, a block that does not signal the deployment's bit is invalid, unless the deployment has already locked in.
+BIP 8 allows up to 2016 − threshold blocks in that period not to signal; here every block must signal, as in BIP 110.
+
+'''Early lock-in.'''
+If at least threshold blocks of a retarget period signal, the deployment locks in at the next period and activates one period later, but not before min_activation_height.
+
+=== GetBlockTemplate ===
+
+This deployment uses the GBT deployment name "permanent_coinbase_maturity" as defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]].
+During mandatory signaling, the deployment's bit is included in "vbrequired".
+
+=== Relay policy ===
+
+''This section is not normative.''
+
+No change to relay policy is needed.
+An output covered by the rule cannot be spent before height H + 100 under the ordinary rule, and by then nodes apply the rule to their mempool.
+
+== Rationale ==
+
+'''Why 180 days?'''
+It is the period enforced now, so miners and pools already plan around it.
+A longer period, up to two years, could be chosen instead; that would change only the number in the rule.
+
+'''Why not lengthen the maturity of rewards already mined?'''
+Rewards mined before H keep the maturity they were mined under.
+Lengthening it after the fact was objected to as retroactive, and a forward-looking rule is enough.
+
+'''Why does each reward mature on its own?'''
+A fixed release height would let many rewards become spendable at once.
+A rolling maturity releases one block's reward per block.
+
+'''Why not tie it to BIP 110?'''
+The reason for the long maturity does not depend on the other rules of BIP 110.
+A separate, permanent rule stands whatever is decided about them.
+
+'''Why mandatory signaling?'''
+Signaling lets miners show that they have upgraded, and the rule can activate as soon as enough of them have.
+max_activation_height makes activation certain by that height, so the rule can be in force before the rules of BIP 110 expire.
+BIP 110 specified the same mechanism, so it is already implemented in the node software.
+
+== Backward compatibility ==
+
+This is a soft fork.
+Nodes that do not implement it accept every block that upgraded nodes accept.
+
+* If the deployment has not locked in before the mandatory signaling period, upgraded nodes reject blocks in that period that do not signal. Miners should upgrade before then.
+* From H + 100, a miner on older software could include a spend of a reward that upgraded nodes consider immature, producing a block they reject. Miners should upgrade before H.
+* The rule covers every coinbase output, including outputs that pay miners directly in the generation transaction. Wallets and pools should keep treating such outputs as spendable only after 25,920 blocks, as they do now.
+
+== Test vectors ==
+
+The reference implementation tests the rule at the exact depths: activation before the expiry of BIP 110, no activation, and activation after the expiry, in the mempool and in blocks, with version 1 and version 2 headers.
+
+== Reference implementation ==
+
+The reference implementation is [https://github.com/davelund110/bitcoin/tree/7c431bc8f679b15cfc21dd56ad20c38dedc751cc branch <code>29.x-knots-permanent-coinbase-maturity</code>] at commit <code>7c431bc8f679b15cfc21dd56ad20c38dedc751cc</code>, built on Bitcoin Knots <code>29.x-knots</code>.
+It:
+
+* adds the deployment <code>permanent_coinbase_maturity</code>, using bit 7, with no mainnet parameters set yet;
+* computes H in <code>LongCoinbaseMaturityResumeHeight</code> once the deployment is active, and passes it to the maturity checks as the height from which rewards need the long maturity again after expiry;
+* uses it in block validation, mempool acceptance, mempool cleanup after a reorganization, and the wallet's maturity display.
+
+The main code is in <code>src/consensus/tx_verify.cpp</code>, <code>src/validation.cpp</code> and <code>src/kernel/chainparams.cpp</code>.
+The tests are <code>src/test/coinbase_maturity_tests.cpp</code> and <code>test/functional/feature_permanent_coinbase_maturity.py</code>.
+<code>doc/permanent-coinbase-maturity.md</code> in the branch describes the changes.
+
+== Acknowledgments ==
+
+The 6-month rolling coinbase maturity was proposed by BitcoinMechanic in [https://github.com/bitcoinknots/bitcoin/pull/468 Bitcoin Knots pull request #468], building on the long coinbase maturity first added in [https://github.com/bitcoinknots/bitcoin/pull/419 pull request #419].
+This document makes that rule permanent.
